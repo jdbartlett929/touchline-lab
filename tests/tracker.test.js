@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { trackFrames, summarize, toCsv } from '../src/tracker.js';
-import { sampleFrames } from '../src/sample.js';
+import { readFileSync } from 'node:fs';
+import { trackMatch, sampleIndex } from '../src/match.js';
 
 const player = (x, y, score = .9) => ({ x, y, w: .04, h: .1, label: 'person', score });
 
@@ -51,11 +52,22 @@ test('derives normalized distance and writes numeric CSV', () => {
   assert.match(toCsv(frames), /time_sec,track_id,class/);
 });
 
-test('synthetic sample is deterministic and has time-ordered data', () => {
-  assert.deepEqual(sampleFrames(), sampleFrames());
-  const sample = sampleFrames();
-  assert.equal(sample.length, 81);
-  assert.equal(sample.at(-1).time, 20);
-  assert.ok(sample[0].detections.every(d => d.score === 1));
-  assert.ok(summarize(trackFrames(sample)).peakPeople >= 6);
-});
+for (const name of ['attack', 'freekick']) {
+  test(name + ' has timed detections paired with an MP4', () => {
+    const media = new URL('../media/' + name, import.meta.url);
+    assert.equal(readFileSync(new URL(media + '.mp4')).toString('ascii', 4, 8), 'ftyp');
+    const raw = JSON.parse(readFileSync(new URL(media + '.json')));
+    const frames = trackMatch(raw);
+    assert.equal(frames.length, 120);
+    assert.ok(frames.some(f => f.objects.some(o => o.label === 'sports ball')));
+    assert.ok(summarize(frames).peakPeople >= 5);
+    for (const [i, frame] of frames.entries()) {
+      assert.ok(Math.abs(frame.time - i / 15) < .00001);
+      assert.equal(sampleIndex(frames, frame.time), i);
+      assert.ok(frame.objects.filter(o => o.label === 'sports ball').length <= 1);
+      assert.ok(frame.objects.every(o => o.score > 0 && o.score <= 1));
+    }
+    assert.equal(sampleIndex(frames, 8), 119);
+    assert.equal(sampleIndex(frames, .065), 1);
+  });
+}

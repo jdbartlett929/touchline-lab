@@ -1,18 +1,21 @@
-import { sampleFrames } from './sample.js';
+import { trackMatch, sampleIndex } from './match.js';
 import { summarize, toCsv, trackFrames } from './tracker.js';
 import { drawFrame, drawTimeline, trackColor } from './render.js';
 import { detectFrame, loadDetector, seekVideo, waitForMedia } from './detector.js';
 
 const $ = id => document.getElementById(id);
 const video = $('video');
-let frames = [], summary, index = 0, sample = true, selected = null, timer, playing = false, busy = false;
-let generation = 0, url, duration = 20;
+let frames = [], summary, index = 0, clip, selected = null, timer, playing = false, busy = false;
+let generation = 0, url, duration = 0;
 
 const clock = seconds => `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 const set = (id, value) => { $(id).textContent = value; };
 
 function stop() {
-  playing = false; clearInterval(timer); video.pause();
+  playing = false;
+  if (video.cancelVideoFrameCallback) video.cancelVideoFrameCallback(timer);
+  else cancelAnimationFrame(timer);
+  video.pause();
   set('play', '▶'); $('play').setAttribute('aria-label', 'Play');
 }
 
@@ -28,7 +31,7 @@ function renderRows(objects) {
     const tr = document.createElement('tr');
     tr.classList.toggle('selected', selected === object.id);
     const idCell = document.createElement('td'), button = document.createElement('button'), swatch = document.createElement('i');
-    swatch.className = 'swatch'; swatch.style.background = trackColor(object, sample);
+    swatch.className = 'swatch'; swatch.style.background = trackColor(object);
     button.append(swatch, document.createTextNode(`T-${String(object.id).padStart(2, '0')}`));
     button.setAttribute('aria-pressed', String(selected === object.id));
     button.setAttribute('aria-label', `Select track ${object.id}`);
@@ -53,7 +56,7 @@ function render() {
   set('frameLabel', `FRAME ${String(current ? index + 1 : 0).padStart(3, '0')} / ${String(frames.length).padStart(3, '0')}`);
   $('scrub').value = String(index);
   renderRows(objects);
-  drawFrame($('canvas'), { frames, index, sample, video, trails: $('trails').checked, boxes: $('boxes').checked, selected });
+  drawFrame($('canvas'), { frames, index, video, trails: $('trails').checked, boxes: $('boxes').checked, selected });
   drawTimeline($('timeline'), frames, index);
 }
 
@@ -68,30 +71,76 @@ function initialize(data, start = 0) {
   render();
 }
 
-function loadSample() {
-  generation++; stop(); clearVideo(); busy = false; sample = true; duration = 20;
-  $('file').value = ''; $('videoStatus').hidden = true;
-  set('sourceTitle', 'Training drill · synthetic tracking sample');
-  set('sourceDescription', 'Explore a deterministic, 20-second animation with eight players and a ball.');
-  set('mode', 'SAMPLE DATA'); set('stageLabel', 'TRACKING SAMPLE'); set('sessionState', 'READY');
-  set('viewerSubtitle', 'Simulated overhead pitch'); set('speedLabel', '4 samples/s');
-  initialize(trackFrames(sampleFrames()), 24);
+function beginSession(name) {
+  generation++;
+  stop();
+  clearVideo();
+  busy = true;
+  duration = 0;
+  clip = name;
+  for (const id of ['attack', 'freekick']) {
+    $(id).setAttribute('aria-pressed', String(name === id));
+  }
+  $('credit').hidden = !name;
+  $('file').value = '';
+  initialize([]);
+  return generation;
+}
+
+async function loadMatch(name) {
+  const token = beginSession(name);
+  set('sourceTitle', 'Orange County SC vs Oakland Roots');
+  set('sourceDescription', 'Match footage by BZFilms · YOLOX-S detections at 15 samples/s');
+  set('mode', 'MATCH FILM');
+  set('stageLabel', 'TRACKING');
+  set('sessionState', 'LOADING');
+  set('viewerSubtitle', name === 'attack' ? 'Open play' : 'Free kick');
+  setStatus('Loading match footage…');
+  try {
+    // A local blob supports exact seeking even on static servers without range requests.
+    const [film, data] = await Promise.all([
+      fetch('./media/' + name + '.mp4'),
+      fetch('./media/' + name + '.json'),
+    ]);
+    if (!film.ok || !data.ok) throw new Error('Match assets unavailable');
+    const [blob, samples] = await Promise.all([film.blob(), data.json()]);
+    if (token !== generation) return;
+    url = URL.createObjectURL(blob);
+    const mediaReady = waitForMedia(video, 'loadeddata', 30000);
+    video.preload = 'auto';
+    video.src = url;
+    video.hidden = false;
+    await mediaReady;
+    if (token !== generation) return;
+    duration = video.duration;
+    video.playbackRate = Number($('speed').value);
+    busy = false;
+    $('videoStatus').hidden = true;
+    set('sessionState', 'READY');
+    initialize(trackMatch(samples));
+  } catch {
+    if (token !== generation) return;
+    busy = false;
+    clearVideo();
+    set('sessionState', 'ERROR');
+    setStatus('Could not load this clip. Select a play above to retry or import a video.');
+  }
 }
 
 function setStatus(message, cancel = false) {
   const overlay = $('videoStatus'); overlay.hidden = false; overlay.textContent = message;
   if (cancel) {
-    const button = document.createElement('button'); button.className = 'secondary'; button.textContent = 'Cancel analysis'; button.onclick = loadSample; overlay.append(button);
+    const button = document.createElement('button'); button.className = 'secondary'; button.textContent = 'Cancel analysis'; button.onclick = () => loadMatch("attack"); overlay.append(button);
   }
 }
 
 async function analyze(file) {
   if (!file) return;
-  const token = ++generation; stop(); clearVideo(); sample = false; busy = true; duration = 0;
+  const token = beginSession(null);
   url = URL.createObjectURL(file);
   const analysisVideo = document.createElement('video'); analysisVideo.muted = true; analysisVideo.preload = 'auto';
   set('sourceTitle', file.name); set('sourceDescription', 'Local clip · model weights download on first use; video frames stay in this browser.');
-  set('mode', 'LOCAL VIDEO'); set('sessionState', 'ANALYZING'); set('stageLabel', 'DETECTION'); set('viewerSubtitle', 'Player and sports ball detection'); set('speedLabel', '2 samples/s');
+  set('mode', 'LOCAL VIDEO'); set('sessionState', 'ANALYZING'); set('stageLabel', 'DETECTION'); set('viewerSubtitle', 'Player and sports ball detection');
   initialize([]); setStatus('Preparing the local video…', true);
   try {
     const mediaReady = waitForMedia(analysisVideo, 'loadeddata');
@@ -119,38 +168,75 @@ async function analyze(file) {
     if (token !== generation) return;
     busy = false; $('videoStatus').hidden = true; set('sessionState', 'READY');
     set('sourceDescription', 'Local COCO-SSD detections at 2 samples/s · person and sports ball classes.');
-    initialize(trackFrames(data)); video.currentTime = 0;
+    initialize(trackFrames(data));
+    video.playbackRate = Number($('speed').value);
+    video.currentTime = 0;
   } catch (error) {
     if (token !== generation) return;
     busy = false; clearVideo(); set('sessionState', 'ERROR'); setStatus(error.message || 'Video analysis failed. Try another clip.');
-    set('sourceDescription', 'Analysis failed. Import another clip or reset the sample.');
+    set('sourceDescription', 'Analysis failed. Import another clip or choose a match clip.');
   } finally {
     analysisVideo.removeAttribute('src'); analysisVideo.load();
-    $('file').value = '';
   }
 }
 
-function frameAtTime(time) {
-  return Math.max(0, frames.findLastIndex(frame => frame.time <= time + .03));
+function scheduleFrame() {
+  timer = video.requestVideoFrameCallback
+    ? video.requestVideoFrameCallback((_, frame) => followPlayback(frame.mediaTime))
+    : requestAnimationFrame(() => followPlayback(video.currentTime));
 }
 
-$('sample').addEventListener('click', loadSample);
+function followPlayback(time) {
+  if (!playing || busy) return;
+  const next = sampleIndex(frames, time);
+  if (index !== next) {
+    index = next;
+    render();
+  }
+  scheduleFrame();
+}
+
+for (const id of ['attack', 'freekick']) {
+  $(id).addEventListener('click', () => loadMatch(id));
+}
+$('speed').addEventListener('change', () => {
+  video.playbackRate = Number($('speed').value);
+});
+const viewer = document.querySelector('.viewer');
+$('expand').hidden = !document.fullscreenEnabled;
+$('expand').addEventListener('click', async () => {
+  if (document.fullscreenElement) await document.exitFullscreen();
+  else await viewer.requestFullscreen();
+});
+document.addEventListener('fullscreenchange', () => {
+  $('expand').setAttribute('aria-label', document.fullscreenElement ? 'Exit full screen' : 'Full screen');
+});
 $('file').addEventListener('change', event => analyze(event.target.files[0]));
 $('trails').addEventListener('change', render); $('boxes').addEventListener('change', render);
 $('clearSelection').addEventListener('click', () => { selected = null; render(); });
 $('scrub').addEventListener('input', () => {
-  stop(); index = Number($('scrub').value); if (!sample && frames[index]) video.currentTime = frames[index].time; render();
+  stop(); index = Number($('scrub').value); if (frames[index]) video.currentTime = frames[index].time; render();
 });
-video.addEventListener('timeupdate', () => { if (!sample && playing && !busy) { const next = frameAtTime(video.currentTime); if (next !== index) { index = next; render(); } } });
-video.addEventListener('loadedmetadata', () => { if (!sample && !busy) render(); });
-video.addEventListener('ended', stop);
+video.addEventListener('loadedmetadata', () => { if (!busy) render(); });
+video.addEventListener('ended', () => {
+  stop();
+  if (frames.length) { index = frames.length - 1; render(); }
+});
 $('play').addEventListener('click', async () => {
   if (playing) { stop(); return; }
   if (!frames.length) return;
-  if (index >= frames.length - 1) { index = 0; if (!sample) video.currentTime = 0; render(); }
+  if (video.ended || index >= frames.length - 1) { index = 0; video.currentTime = 0; render(); }
   playing = true; set('play', 'Ⅱ'); $('play').setAttribute('aria-label', 'Pause');
-  if (sample) timer = setInterval(() => { if (index + 1 >= frames.length) { stop(); return; } index++; render(); }, 250);
-  else try { await video.play(); } catch { stop(); setStatus('Video playback failed. Try scrubbing the timeline.'); }
+  const token = generation;
+  try {
+    await video.play();
+    if (token === generation && playing) scheduleFrame();
+  } catch {
+    if (token === generation && playing) {
+      stop();
+      setStatus('Video playback failed. Try selecting the clip again.');
+    }
+  }
 });
 $('timeline').addEventListener('click', event => {
   if (!frames.length) return;
@@ -160,6 +246,6 @@ $('timeline').addEventListener('click', event => {
 });
 $('export').addEventListener('click', () => {
   const blob = new Blob([toCsv(frames)], { type: 'text/csv;charset=utf-8' });
-  const href = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = href; a.download = `touchline-${sample ? 'sample' : 'video'}-tracks.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(href), 1000);
+  const href = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = href; a.download = `touchline-${clip || 'video'}-tracks.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(href), 1000);
 });
-loadSample();
+loadMatch('attack');
