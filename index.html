@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Touchline Lab | Sports video analysis</title>
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./src/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a href="./" class="brand"><img src="./favicon.svg" alt="" width="36" height="36"><span>Touchline<span class="brand-accent">Lab</span></span></a>
+    <span class="top-divider"></span><span class="top-label">Sports video intelligence</span>
+    <span class="privacy"><span class="status-dot"></span> On-device processing</span>
+    <a class="source-link" href="https://github.com/jdbartlett929/touchline-lab">View source ↗</a>
+  </header>
+  <main>
+    <div class="workspace-heading">
+      <div><p class="eyebrow">VIDEO ANALYSIS</p><h1>Match workspace</h1><p class="subtitle">Review player and ball tracks, inspect movement, and export detections.</p></div>
+      <div class="actions">
+        <button id="sample" class="secondary">Reset sample</button>
+        <label class="button primary" for="file">＋ Import video</label><input type="file" id="file" accept="video/*" class="file-input">
+      </div>
+    </div>
+    <div class="source-banner"><div class="banner-icon" aria-hidden="true">◉</div><div class="source-detail"><strong id="sourceTitle">Training drill · synthetic tracking sample</strong><span id="sourceDescription">Explore a deterministic, 20-second animation with eight players and a ball.</span></div><span id="mode" class="badge">SAMPLE DATA</span></div>
+    <div class="analysis-grid">
+      <section class="viewer panel" aria-labelledby="viewerTitle">
+        <header class="panel-head"><div><h2 id="viewerTitle">Tracking view</h2><span id="viewerSubtitle">Simulated overhead pitch</span></div><div class="panel-actions"><label class="toggle"><input id="trails" type="checkbox" checked> Trails</label><label class="toggle"><input id="boxes" type="checkbox" checked> Boxes</label></div></header>
+        <div class="stage" id="stage">
+          <video id="video" preload="metadata" muted playsinline hidden></video>
+          <canvas id="canvas" width="960" height="540" aria-label="Player positions and movement trails"></canvas>
+          <div id="videoStatus" class="stage-status" hidden role="status"></div>
+          <span class="stage-badge"><span class="status-dot"></span> <span id="stageLabel">TRACKING SAMPLE</span></span>
+          <span id="frameLabel" class="frame-badge">FRAME 025 / 081</span>
+        </div>
+        <div class="play-controls">
+          <button id="play" class="play-button" aria-label="Play">▶</button>
+          <span class="timecode" id="time">00:06 / 00:20</span>
+          <input type="range" id="scrub" min="0" max="80" value="24" aria-label="Seek timeline">
+          <span id="speedLabel">4 samples/s</span>
+        </div>
+      </section>
+      <aside class="panel inspector" aria-labelledby="inspectorTitle">
+        <header class="panel-head"><div><h2 id="inspectorTitle">Session overview</h2><span id="sessionMeta">20.0 s · 81 samples</span></div><span class="badge subtle" id="sessionState">READY</span></header>
+        <div class="metric-grid">
+          <div><span>Visible players</span><strong id="visible">8</strong><small>At selected frame</small></div>
+          <div><span>Peak players</span><strong id="peak">8</strong><small>Across session</small></div>
+          <div><span>Ball tracks</span><strong id="balls">1</strong><small>Distinct track IDs</small></div>
+          <div><span>Observations</span><strong id="observations">729</strong><small>All samples</small></div>
+        </div>
+        <div class="track-header"><h3>Active tracks</h3><button id="clearSelection" class="text-button">Show all</button></div>
+        <div class="track-scroll"><table><thead><tr><th>Track ID</th><th>Class</th><th title="Distance summed in normalized image coordinates">Movement</th></tr></thead><tbody id="trackRows"></tbody></table></div>
+        <p class="inspector-note">Movement is normalized image-plane travel. Camera motion affects these values.</p>
+      </aside>
+    </div>
+    <div class="lower-grid">
+      <section class="panel timeline"><header class="panel-head"><div><h2>Detection timeline</h2><span>Visible objects per sampled frame</span></div><div class="legend"><span><i class="people-key"></i> Players</span><span><i class="ball-key"></i> Ball</span></div></header><canvas width="900" height="140" id="timeline" aria-label="Player and ball detection counts across the timeline"></canvas><div id="timelineTicks" class="ticks"><span>00:00</span><span>00:05</span><span>00:10</span><span>00:15</span><span>00:20</span></div></section>
+      <section class="panel export"><header class="panel-head"><div><h2>Session data</h2><span>Export every tracked observation</span></div></header><div class="export-body"><span class="csv-icon">CSV</span><div><strong id="exportRows">729 rows available</strong><p>Timestamp, class, track ID, confidence and box coordinates.</p></div></div><button id="export" class="secondary export-button">↓ Export tracking CSV</button><p class="export-note">Run the pretrained COCO-SSD detector on your own MP4 or WebM clip, up to 60 seconds.</p></section>
+    </div>
+    <footer><span>Touchline Lab · Computer vision portfolio project</span><span>Pretrained COCO-SSD · Velocity-assisted tracking · TensorFlow.js</span></footer>
+  </main>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

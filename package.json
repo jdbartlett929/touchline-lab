@@ -1,0 +1,12 @@
+{
+  "name": "touchline-lab",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "benchmark": "node scripts/benchmark.js",
+    "build": "node scripts/build.js",
+    "dev": "python -m http.server 4177"
+  }
+}
